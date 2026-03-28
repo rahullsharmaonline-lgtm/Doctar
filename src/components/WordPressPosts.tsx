@@ -1,4 +1,6 @@
 import parse from "html-react-parser";
+import ErrorMessage from "@/components/common/ErrorMessage";
+import Loader from "@/components/common/Loader";
 import { usePosts } from "@/hooks/usePosts";
 
 /**
@@ -7,14 +9,18 @@ import { usePosts } from "@/hooks/usePosts";
  * For full blog list with pagination and cards, use src/pages/BlogList.tsx.
  */
 export default function WordPressPosts(): JSX.Element {
-  const { posts, loading, error } = usePosts(1, 10);
+  const { posts, loading, error } = usePosts({ page: 1, perPage: 10 });
 
   if (loading) {
-    return <section className="px-4 py-8 text-slate-600">Loading posts...</section>;
+    return <Loader label="Loading posts..." />;
   }
 
   if (error) {
-    return <section className="px-4 py-8 text-red-600">{error}</section>;
+    return (
+      <section className="px-4 py-8">
+        <ErrorMessage title="Unable to load posts" message={error} compact />
+      </section>
+    );
   }
 
   return (

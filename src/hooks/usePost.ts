@@ -1,9 +1,11 @@
 import { useEffect, useReducer, useRef } from "react";
-import { fetchPostBySlug, type WordPressPost } from "@/lib/wordpress";
+import { fetchPostBySlug, fetchPosts, type WordPressPost } from "@/lib/wordpress";
 
 type State = {
   post: WordPressPost | null;
+  relatedPosts: WordPressPost[];
   loading: boolean;
+  relatedLoading: boolean;
   error: string | null;
   missing: boolean;
 };
@@ -11,25 +13,62 @@ type State = {
 type Action =
   | { type: "loading" }
   | { type: "success"; payload: WordPressPost }
+  | { type: "relatedSuccess"; payload: WordPressPost[] }
   | { type: "missing" }
   | { type: "error"; payload: string };
 
 function reducer(state: State, action: Action): State {
   switch (action.type) {
     case "loading":
-      return { ...state, loading: true, error: null, missing: false };
+      return {
+        post: null,
+        relatedPosts: [],
+        loading: true,
+        relatedLoading: true,
+        error: null,
+        missing: false,
+      };
     case "success":
-      return { post: action.payload, loading: false, error: null, missing: false };
+      return {
+        ...state,
+        post: action.payload,
+        loading: false,
+        error: null,
+        missing: false,
+      };
+    case "relatedSuccess":
+      return {
+        ...state,
+        relatedPosts: action.payload,
+        relatedLoading: false,
+      };
     case "missing":
-      return { post: null, loading: false, error: null, missing: true };
+      return {
+        post: null,
+        relatedPosts: [],
+        loading: false,
+        relatedLoading: false,
+        error: null,
+        missing: true,
+      };
     case "error":
-      return { ...state, loading: false, error: action.payload, missing: false };
+      return {
+        ...state,
+        loading: false,
+        relatedLoading: false,
+        error: action.payload,
+        missing: false,
+      };
+    default:
+      return state;
   }
 }
 
 const initialState: State = {
   post: null,
+  relatedPosts: [],
   loading: true,
+  relatedLoading: true,
   error: null,
   missing: false,
 };
@@ -50,14 +89,28 @@ export function usePost(slug: string | undefined) {
 
     dispatch({ type: "loading" });
 
-    fetchPostBySlug(slug)
-      .then((post) => {
+    fetchPostBySlug(slug, controller.signal)
+      .then(async (post) => {
+        if (controller.signal.aborted) return;
+
+        if (!post) {
+          dispatch({ type: "missing" });
+          return;
+        }
+
+        dispatch({ type: "success", payload: post });
+
+        const related = await fetchPosts({
+          page: 1,
+          perPage: 4,
+          signal: controller.signal,
+        });
+
         if (!controller.signal.aborted) {
-          if (post) {
-            dispatch({ type: "success", payload: post });
-          } else {
-            dispatch({ type: "missing" });
-          }
+          dispatch({
+            type: "relatedSuccess",
+            payload: related.posts.filter((item) => item.id !== post.id).slice(0, 3),
+          });
         }
       })
       .catch((err: unknown) => {

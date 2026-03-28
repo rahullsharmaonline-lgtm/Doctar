@@ -309,7 +309,7 @@ export function Header() {
   }, [hovered]);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
 
     async function loadSearchResults() {
       if (debouncedQuery.trim().length < 2) {
@@ -318,9 +318,9 @@ export function Header() {
       }
 
       try {
-        const { posts } = await fetchPostsBySearch(debouncedQuery.trim(), 1, 6);
+        const { posts } = await fetchPostsBySearch(debouncedQuery.trim(), 1, 6, controller.signal);
 
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
 
         setSearchResults(
           posts.map((post) => ({
@@ -331,7 +331,7 @@ export function Header() {
           }))
         );
       } catch {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setSearchResults([]);
         }
       }
@@ -340,7 +340,7 @@ export function Header() {
     void loadSearchResults();
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [debouncedQuery]);
 
@@ -360,7 +360,7 @@ export function Header() {
     setActiveSuggestionIndex(-1);
     setRecentSearches((prev) => [selectedPost, ...prev.filter((item) => item.slug !== selectedPost.slug)].slice(0, 6));
 
-    navigate(`/blog/${selectedPost.slug}`);
+    navigate(`/post/${selectedPost.slug}`);
   }
 
   const handleSearch = (e: React.KeyboardEvent<HTMLInputElement>) => {

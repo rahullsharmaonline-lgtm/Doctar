@@ -1,9 +1,14 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronLeft, ChevronRight, ArrowRight, Calendar, Search } from "lucide-react";
+import ErrorMessage from "@/components/common/ErrorMessage";
+import Loader from "@/components/common/Loader";
+import Seo from "@/components/common/Seo";
+import PostCard from "@/components/blog/PostCard";
 import { sanitizeHtml } from "@/lib/sanitize";
+import { fetchCategories, getFeaturedImageAlt, getFeaturedImageUrl, type WordPressCategory } from "@/lib/wordpress";
 import { usePosts } from "@/hooks/usePosts";
-import { getFeaturedImageUrl, getFeaturedImageAlt } from "@/lib/wordpress";
+import { getMetaDescription } from "@/utils/seo";
 
 function formatDate(dateStr: string) {
   return new Date(dateStr).toLocaleDateString("en-US", {
@@ -29,33 +34,84 @@ function SkeletonCard() {
 
 export default function BlogList(): JSX.Element {
   const [page, setPage] = useState(1);
-  const { posts, total, totalPages, loading, error } = usePosts(page, 24);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState<number | null>(null);
+  const [categories, setCategories] = useState<WordPressCategory[]>([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
 
-  /* ── banner post (first card becomes a featured banner) ─── */
+  const { posts, total, totalPages, loading, error } = usePosts({
+    page,
+    perPage: 24,
+    search: searchQuery,
+    categories: selectedCategory ? [selectedCategory] : [],
+  });
+
   const [banner, ...cards] = posts;
   const bannerImg = banner ? getFeaturedImageUrl(banner) : "";
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    fetchCategories(controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) {
+          setCategories(result);
+          setCategoriesLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setCategories([]);
+          setCategoriesLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setSearchQuery(searchInput.trim());
+      setPage(1);
+    }, 300);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [searchInput]);
+
+  const metaDescription = useMemo(() => {
+    if (banner) {
+      return getMetaDescription(banner.excerpt.rendered);
+    }
+
+    return "Browse health and wellness articles from the Doctar editorial team.";
+  }, [banner]);
+
+  const activeCategoryName = selectedCategory
+    ? categories.find((category) => category.id === selectedCategory)?.name
+    : null;
 
   if (error) {
     return (
       <div className="flex min-h-[50vh] flex-col items-center justify-center gap-4 px-6 text-center">
-        <div className="rounded-3xl border border-red-100 bg-red-50 px-10 py-10 shadow-sm">
-          <p className="text-lg font-bold text-red-700">Unable to load articles</p>
-          <p className="mt-1 text-sm text-red-500">{error}</p>
-          <button
-            onClick={() => setPage(1)}
-            className="mt-5 rounded-full bg-red-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-red-700"
-          >
-            Try again
-          </button>
-        </div>
+        <Seo title="Blog | Doctar" description="Browse our latest blog articles." />
+        <ErrorMessage
+          title="Unable to load articles"
+          message={error}
+          actionLabel="Try again"
+          onAction={() => window.location.reload()}
+        />
       </div>
     );
   }
 
   return (
     <div className="min-h-screen bg-white">
+      <Seo
+        title={searchQuery ? `Search: ${searchQuery} | Doctar Blog` : "Blog | Doctar"}
+        description={metaDescription}
+      />
 
-      {/* ── Page header ─────────────────────────────────────── */}
       <div className="border-b border-slate-100 bg-white px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
         <div className="mx-auto max-w-6xl">
           <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.18em] text-[#0f6cff]">
@@ -87,13 +143,57 @@ export default function BlogList(): JSX.Element {
       </div>
 
       <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+        <div className="mb-8 grid gap-4 rounded-3xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-[1.4fr_0.8fr] sm:p-5">
+          <label className="relative">
+            <span className="mb-2 block text-sm font-semibold text-slate-700">Search articles</span>
+            <Search className="pointer-events-none absolute left-3 top-[46px] h-4 w-4 text-slate-400" />
+            <input
+              type="search"
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+              placeholder="Search WordPress posts..."
+              className="w-full rounded-full border border-slate-200 bg-white py-3 pl-10 pr-4 text-sm text-slate-800 outline-none transition focus:border-[#0f6cff]/40 focus:ring-2 focus:ring-[#0f6cff]/15"
+            />
+          </label>
 
-        {/* ── Featured banner (first post) ─────────────────── */}
+          <label>
+            <span className="mb-2 block text-sm font-semibold text-slate-700">Filter by category</span>
+            <select
+              value={selectedCategory ?? ""}
+              onChange={(event) => {
+                setSelectedCategory(event.target.value ? Number(event.target.value) : null);
+                setPage(1);
+              }}
+              disabled={categoriesLoading}
+              className="w-full rounded-full border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 outline-none transition focus:border-[#0f6cff]/40 focus:ring-2 focus:ring-[#0f6cff]/15"
+            >
+              <option value="">All categories</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name} ({category.count})
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        {(searchQuery || activeCategoryName) && (
+          <div className="mb-6 flex flex-wrap items-center gap-2 text-sm text-slate-500">
+            <span>Active filters:</span>
+            {searchQuery ? <span className="rounded-full bg-slate-100 px-3 py-1">Search: {searchQuery}</span> : null}
+            {activeCategoryName ? (
+              <span className="rounded-full bg-slate-100 px-3 py-1">Category: {activeCategoryName}</span>
+            ) : null}
+          </div>
+        )}
+
         {loading ? (
-          <div className="mb-10 h-72 w-full animate-pulse rounded-3xl bg-slate-100 lg:h-80" />
+          <div className="mb-10">
+            <Loader label="Loading articles..." compact />
+          </div>
         ) : banner ? (
           <Link
-            to={`/blog/${banner.slug}`}
+            to={`/post/${banner.slug}`}
             className="group relative mb-10 flex h-[22rem] overflow-hidden rounded-3xl shadow-xl sm:h-72 lg:h-80"
           >
             {bannerImg ? (
@@ -129,74 +229,35 @@ export default function BlogList(): JSX.Element {
           </Link>
         ) : null}
 
-        {/* ── Section label ────────────────────────────────── */}
         {!loading && cards.length > 0 && (
           <div className="mb-7 flex flex-wrap items-center gap-3">
             <h2 className="text-lg font-bold text-slate-900">More Articles</h2>
             <div className="h-px flex-1 bg-slate-100" />
             <span className="text-sm text-slate-400">
-              {total > 0
-                ? `Page ${page} of ${totalPages} · ${total.toLocaleString()} articles`
-                : `Page ${page}`}
+              {total > 0 ? `Page ${page} of ${totalPages} · ${total.toLocaleString()} articles` : `Page ${page}`}
             </span>
           </div>
         )}
 
-        {/* ── Cards grid ───────────────────────────────────── */}
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {loading
-            ? Array.from({ length: 12 }).map((_, i) => <SkeletonCard key={i} />)
-            : cards.map((post) => {
-                const img = getFeaturedImageUrl(post);
-                const alt = getFeaturedImageAlt(post);
-                return (
-                  <article
-                    key={post.id}
-                    className="group flex flex-col overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-[0_2px_12px_rgba(15,24,40,0.06)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_12px_32px_rgba(15,24,40,0.12)]"
-                  >
-                    <div className="relative h-48 overflow-hidden bg-slate-100">
-                      {img ? (
-                        <img
-                          src={img}
-                          alt={alt}
-                          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                          loading="lazy"
-                        />
-                      ) : (
-                        <div className="h-full w-full bg-gradient-to-br from-blue-50 via-indigo-50 to-sky-100" />
-                      )}
-                    </div>
-                    <div className="flex flex-1 flex-col p-5">
-                      <time className="mb-2.5 flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-slate-400">
-                        <Calendar size={10} />{formatDate(post.date)}
-                      </time>
-                      <h2
-                        className="mb-2 line-clamp-2 text-[1rem] font-bold leading-snug text-slate-900 transition-colors group-hover:text-[#0f6cff]"
-                        style={{ fontFamily: "var(--font-family-serif)" }}
-                        dangerouslySetInnerHTML={{ __html: sanitizeHtml(post.title.rendered) }}
-                      />
-                      <div
-                        className="mb-5 line-clamp-2 flex-1 text-[13.5px] leading-relaxed text-slate-500"
-                        dangerouslySetInnerHTML={{ __html: sanitizeHtml(post.excerpt.rendered) }}
-                      />
-                      <Link
-                        to={`/blog/${post.slug}`}
-                        className="group/btn mt-auto inline-flex w-fit items-center gap-1.5 text-[13px] font-semibold text-[#0f6cff] transition-all hover:gap-2.5"
-                      >
-                        Read article
-                        <ArrowRight size={13} className="transition-transform group-hover/btn:translate-x-0.5" />
-                      </Link>
-                    </div>
-                  </article>
-                );
-              })}
-        </div>
+        {!loading && posts.length === 0 ? (
+          <div className="rounded-3xl border border-slate-200 bg-slate-50 px-8 py-12 text-center text-slate-500">
+            No articles matched your current search and filter settings.
+          </div>
+        ) : (
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {loading
+              ? Array.from({ length: 12 }).map((_, index) => <SkeletonCard key={index} />)
+              : cards.map((post) => <PostCard key={post.id} post={post} categories={categories} />)}
+          </div>
+        )}
 
-        {/* ── Pagination ───────────────────────────────────── */}
         {!loading && totalPages > 1 && (
           <nav className="mt-12 flex flex-wrap items-center justify-center gap-2">
             <button
-              onClick={() => { setPage((p) => Math.max(1, p - 1)); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+              onClick={() => {
+                setPage((currentPage) => Math.max(1, currentPage - 1));
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
               disabled={page === 1}
               className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:border-[#0f6cff]/40 hover:text-[#0f6cff] disabled:cursor-not-allowed disabled:opacity-35"
               aria-label="Previous page"
@@ -204,30 +265,44 @@ export default function BlogList(): JSX.Element {
               <ChevronLeft size={16} />
             </button>
 
-            {Array.from({ length: totalPages }).map((_, i) => {
-              const p = i + 1;
-              const near = p === 1 || p === totalPages || Math.abs(p - page) <= 1;
+            {Array.from({ length: totalPages }).map((_, index) => {
+              const currentPage = index + 1;
+              const near = currentPage === 1 || currentPage === totalPages || Math.abs(currentPage - page) <= 1;
+
               if (!near) {
-                if (p === 2 || p === totalPages - 1) return <span key={p} className="text-slate-400">…</span>;
+                if (currentPage === 2 || currentPage === totalPages - 1) {
+                  return (
+                    <span key={currentPage} className="text-slate-400">
+                      …
+                    </span>
+                  );
+                }
                 return null;
               }
+
               return (
                 <button
-                  key={p}
-                  onClick={() => { setPage(p); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+                  key={currentPage}
+                  onClick={() => {
+                    setPage(currentPage);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
                   className={`inline-flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold transition ${
-                    p === page
+                    currentPage === page
                       ? "bg-[#0f6cff] text-white shadow-md shadow-blue-200"
                       : "border border-slate-200 bg-white text-slate-600 hover:border-[#0f6cff]/40 hover:text-[#0f6cff]"
                   }`}
                 >
-                  {p}
+                  {currentPage}
                 </button>
               );
             })}
 
             <button
-              onClick={() => { setPage((p) => Math.min(totalPages, p + 1)); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+              onClick={() => {
+                setPage((currentPage) => Math.min(totalPages, currentPage + 1));
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
               disabled={page === totalPages}
               className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:border-[#0f6cff]/40 hover:text-[#0f6cff] disabled:cursor-not-allowed disabled:opacity-35"
               aria-label="Next page"

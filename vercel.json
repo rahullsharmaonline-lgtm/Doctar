@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/wp/:path*",
+      "destination": "http://doctar.42web.io/:path*"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}

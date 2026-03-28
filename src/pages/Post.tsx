@@ -1,34 +1,14 @@
-import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Calendar } from "lucide-react";
 import BlogContent from "@/components/BlogContent";
-import {
-  fetchPostBySlug,
-  fetchPosts,
-  getFeaturedImageAlt,
-  getFeaturedImageUrl,
-  type WordPressPost,
-} from "@/lib/wordpress";
+import ErrorMessage from "@/components/common/ErrorMessage";
+import Loader from "@/components/common/Loader";
+import PostCard from "@/components/blog/PostCard";
+import Seo from "@/components/common/Seo";
+import { usePost } from "@/hooks/usePost";
+import { getFeaturedImageAlt, getFeaturedImageUrl } from "@/lib/wordpress";
 import { sanitizeHtml } from "@/lib/sanitize";
-
-type PostState = {
-  post: WordPressPost | null;
-  loading: boolean;
-  error: string | null;
-  missing: boolean;
-};
-
-type RelatedState = {
-  posts: WordPressPost[];
-  loading: boolean;
-  error: string | null;
-};
-
-function getFirstImageFromHtml(html: string | undefined) {
-  if (!html) return "";
-  const match = html.match(/<img[^>]+src=["']([^"']+)["']/i);
-  return match?.[1] || "";
-}
+import { getMetaDescription, stripHtml } from "@/utils/seo";
 
 function formatDate(dateStr: string) {
   return new Date(dateStr).toLocaleDateString("en-US", {
@@ -57,7 +37,9 @@ function DetailSkeleton() {
               {Array.from({ length: 10 }).map((_, index) => (
                 <div
                   key={index}
-                  className={`h-4 animate-pulse rounded-full bg-slate-100 ${index % 3 === 0 ? "w-full" : index % 3 === 1 ? "w-5/6" : "w-4/5"}`}
+                  className={`h-4 animate-pulse rounded-full bg-slate-100 ${
+                    index % 3 === 0 ? "w-full" : index % 3 === 1 ? "w-5/6" : "w-4/5"
+                  }`}
                 />
               ))}
             </div>
@@ -80,177 +62,42 @@ function DetailSkeleton() {
   );
 }
 
-function RelatedCard({ item }: { item: WordPressPost }) {
-  const imageUrl =
-    item._embedded?.["wp:featuredmedia"]?.[0]?.source_url ||
-    getFirstImageFromHtml(item.content?.rendered) ||
-    "";
-  const imageAlt = item._embedded?.["wp:featuredmedia"]?.[0]?.alt_text || item.title?.rendered || "Related article";
-
-  return (
-    <Link
-      to={`/blog/${item.slug}`}
-      className="group block overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-md transition duration-300 hover:-translate-y-1 hover:scale-[1.01] hover:shadow-lg"
-    >
-      <div className="h-48 overflow-hidden bg-slate-100">
-        {imageUrl ? (
-          <img
-            src={imageUrl}
-            alt={imageAlt}
-            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-            loading="lazy"
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center bg-gradient-to-br from-slate-100 to-slate-200 text-sm font-medium text-slate-500">
-            No image available
-          </div>
-        )}
-      </div>
-
-      <div className="p-4">
-        <h3
-          className="line-clamp-2 text-lg font-medium leading-snug text-slate-900 transition-colors group-hover:text-slate-700"
-          style={{ fontFamily: "var(--font-family-serif)" }}
-          dangerouslySetInnerHTML={{ __html: sanitizeHtml(item.title?.rendered ?? "") }}
-        />
-      </div>
-    </Link>
-  );
-}
-
 export default function Post(): JSX.Element {
   const { slug = "" } = useParams<{ slug: string }>();
-  const [state, setState] = useState<PostState>({
-    post: null,
-    loading: true,
-    error: null,
-    missing: false,
-  });
-  const [relatedState, setRelatedState] = useState<RelatedState>({
-    posts: [],
-    loading: true,
-    error: null,
-  });
+  const { post, relatedPosts, loading, relatedLoading, error, missing } = usePost(slug);
 
-  useEffect(() => {
-    const controller = new AbortController();
-
-    async function loadPost() {
-      try {
-        setState({ post: null, loading: true, error: null, missing: false });
-
-        if (!slug) {
-          setState({ post: null, loading: false, error: null, missing: true });
-          return;
-        }
-
-        const post = await fetchPostBySlug(slug);
-
-        if (controller.signal.aborted) return;
-
-        if (!post) {
-          setState({ post: null, loading: false, error: null, missing: true });
-          return;
-        }
-
-        setState({ post, loading: false, error: null, missing: false });
-      } catch (err) {
-        if (!controller.signal.aborted) {
-          setState({
-            post: null,
-            loading: false,
-            error: err instanceof Error ? err.message : "Failed to load post.",
-            missing: false,
-          });
-        }
-      }
-    }
-
-    void loadPost();
-
-    return () => controller.abort();
-  }, [slug]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    async function loadRelatedPosts() {
-      try {
-        setRelatedState({ posts: [], loading: true, error: null });
-
-        const { posts } = await fetchPosts(1, 4);
-
-        if (controller.signal.aborted) return;
-
-        const filtered = posts.filter((item) => item.id !== state.post?.id).slice(0, 3);
-
-        setRelatedState({
-          posts: filtered,
-          loading: false,
-          error: null,
-        });
-      } catch (err) {
-        if (!controller.signal.aborted) {
-          setRelatedState({
-            posts: [],
-            loading: false,
-            error: err instanceof Error ? err.message : "Failed to load related posts.",
-          });
-        }
-      }
-    }
-
-    if (state.post?.id) {
-      void loadRelatedPosts();
-    }
-
-    return () => controller.abort();
-  }, [state.post?.id]);
-
-  if (state.loading) {
+  if (loading) {
     return <DetailSkeleton />;
   }
 
-  if (state.error) {
+  if (error) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center px-4">
-        <div className="rounded-[28px] border border-red-100 bg-red-50 px-8 py-10 text-center shadow-sm">
-          <p className="text-lg font-semibold text-red-700">Unable to load article</p>
-          <p className="mt-2 text-sm text-red-500">{state.error}</p>
-          <Link
-            to="/blog"
-            className="mt-5 inline-flex items-center gap-2 rounded-full bg-red-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
-          >
-            Back to articles
-          </Link>
-        </div>
+        <ErrorMessage title="Unable to load article" message={error} />
       </div>
     );
   }
 
-  if (state.missing || !state.post) {
+  if (missing || !post) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center px-4">
-        <div className="rounded-[28px] border border-slate-200 bg-white px-8 py-10 text-center shadow-sm">
-          <p className="text-lg font-semibold text-slate-900">Article not found</p>
-          <p className="mt-2 text-sm text-slate-500">No article found for the slug "{slug}".</p>
-          <Link
-            to="/blog"
-            className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#0f6cff] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
-          >
-            Back to articles
-          </Link>
-        </div>
+        <ErrorMessage
+          title="Article not found"
+          message={`No article found for the slug "${slug}".`}
+        />
       </div>
     );
   }
 
-  const post = state.post;
   const featuredImage = getFeaturedImageUrl(post);
   const featuredAlt = getFeaturedImageAlt(post);
+  const metaDescription = getMetaDescription(post.excerpt?.rendered || post.content?.rendered || "");
+  const postTitle = stripHtml(post.title?.rendered ?? "Article");
 
   return (
     <div className="min-h-screen bg-[#fafafa]">
+      <Seo title={`${postTitle} | Doctar`} description={metaDescription} />
+
       <div className="border-b border-slate-200/80 bg-[#fafafa]">
         <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
           <Link
@@ -284,12 +131,12 @@ export default function Post(): JSX.Element {
             <div className="mx-auto max-w-[780px]">
               {featuredImage ? (
                 <div className="mb-8 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-md">
-                <img
-                  src={featuredImage}
-                  alt={featuredAlt}
-                  className="aspect-[16/9] w-full object-cover"
-                  loading="eager"
-                />
+                  <img
+                    src={featuredImage}
+                    alt={featuredAlt}
+                    className="aspect-[16/9] w-full object-cover"
+                    loading="eager"
+                  />
                 </div>
               ) : null}
 
@@ -306,32 +153,17 @@ export default function Post(): JSX.Element {
                   Related Articles
                 </h2>
 
-                {relatedState.loading ? (
+                {relatedLoading ? (
+                  <Loader label="Loading related articles..." compact />
+                ) : relatedPosts.length > 0 ? (
                   <div className="mt-5 space-y-4">
-                    {Array.from({ length: 3 }).map((_, index) => (
-                      <div key={index} className="overflow-hidden rounded-2xl border border-slate-200/80">
-                        <div className="h-48 animate-pulse bg-slate-100" />
-                        <div className="space-y-3 p-4">
-                          <div className="h-4 w-full animate-pulse rounded-full bg-slate-100" />
-                          <div className="h-4 w-4/5 animate-pulse rounded-full bg-slate-100" />
-                        </div>
-                      </div>
+                    {relatedPosts.map((item) => (
+                      <PostCard key={item.id} post={item} />
                     ))}
-                  </div>
-                ) : relatedState.error ? (
-                  <div className="mt-5 rounded-2xl border border-red-100 bg-red-50 px-4 py-5 text-sm text-red-600">
-                    {relatedState.error}
                   </div>
                 ) : (
-                  <div className="mt-5 space-y-4">
-                    {relatedState.posts.map((item) => (
-                      <RelatedCard key={item.id} item={item} />
-                    ))}
-                    {relatedState.posts.length === 0 ? (
-                      <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-5 text-sm text-slate-500">
-                        No related articles available right now.
-                      </div>
-                    ) : null}
+                  <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-5 text-sm text-slate-500">
+                    No related articles available right now.
                   </div>
                 )}
 

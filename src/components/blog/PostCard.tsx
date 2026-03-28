@@ -1,17 +1,21 @@
+import { memo } from "react";
 import { Link } from "react-router-dom";
 import { sanitizeHtml } from "@/lib/sanitize";
 import {
   getFeaturedImageAlt,
   getFeaturedImageUrl,
+  type WordPressCategory,
   type WordPressPost,
 } from "@/lib/wordpress";
 
 type PostCardProps = {
   post: WordPressPost;
+  categories?: WordPressCategory[];
 };
 
-export default function PostCard({ post }: PostCardProps) {
+function PostCardComponent({ post, categories = [] }: PostCardProps) {
   const imageUrl = getFeaturedImageUrl(post);
+  const matchedCategories = categories.filter((category) => post.categories?.includes(category.id)).slice(0, 2);
 
   return (
     <article className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-xl">
@@ -32,12 +36,22 @@ export default function PostCard({ post }: PostCardProps) {
         </div>
 
         <div className="flex h-full flex-col gap-4 p-6">
-          <div className="text-xs font-semibold uppercase tracking-[0.2em] text-sky-700">
-            {new Date(post.date).toLocaleDateString("en-US", {
-              year: "numeric",
-              month: "short",
-              day: "numeric",
-            })}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="text-xs font-semibold uppercase tracking-[0.2em] text-sky-700">
+              {new Date(post.date).toLocaleDateString("en-US", {
+                year: "numeric",
+                month: "short",
+                day: "numeric",
+              })}
+            </div>
+            {matchedCategories.map((category) => (
+              <span
+                key={category.id}
+                className="rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-700"
+              >
+                {category.name}
+              </span>
+            ))}
           </div>
 
           <h2
@@ -56,3 +70,7 @@ export default function PostCard({ post }: PostCardProps) {
     </article>
   );
 }
+
+const PostCard = memo(PostCardComponent);
+
+export default PostCard;

@@ -15,8 +15,8 @@ export default defineConfig({
         "img-src * data: blob: https: http:;",
     },
     proxy: {
-      "/wp-json": {
-        target: "http://localhost:10004",
+      "/api/wp": {
+        target: "http://doctar.42web.io",
         changeOrigin: true,
         secure: false,
       },

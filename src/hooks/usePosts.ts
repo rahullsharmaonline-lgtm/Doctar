@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef } from "react";
-import { fetchPosts, type WordPressPost, type WordPressPostsResponse } from "@/lib/wordpress";
+import { fetchPosts, type FetchPostsOptions, type WordPressPost, type WordPressPostsResponse } from "@/lib/wordpress";
 
 type State = {
   posts: WordPressPost[];
@@ -28,6 +28,8 @@ function reducer(state: State, action: Action): State {
       };
     case "error":
       return { ...state, loading: false, error: action.payload };
+    default:
+      return state;
   }
 }
 
@@ -39,18 +41,37 @@ const initialState: State = {
   error: null,
 };
 
-export function usePosts(page = 1, perPage = 12) {
+export function usePosts(pageOrOptions: number | FetchPostsOptions = 1, perPage = 12) {
   const [state, dispatch] = useReducer(reducer, initialState);
   const abortRef = useRef<AbortController | null>(null);
+
+  const options: FetchPostsOptions =
+    typeof pageOrOptions === "number"
+      ? { page: pageOrOptions, perPage }
+      : { page: 1, perPage: 12, ...pageOrOptions };
+
+  const page = options.page;
+  const pageSize = options.perPage;
+  const search = options.search || "";
+  const categoriesKey = (options.categories || []).join(",");
 
   useEffect(() => {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
+    const categories = categoriesKey
+      ? categoriesKey.split(",").map((categoryId) => Number(categoryId)).filter(Boolean)
+      : [];
 
     dispatch({ type: "loading" });
 
-    fetchPosts(page, perPage)
+    fetchPosts({
+      page,
+      perPage: pageSize,
+      search,
+      categories,
+      signal: controller.signal,
+    })
       .then((data) => {
         if (!controller.signal.aborted) {
           dispatch({ type: "success", payload: data });
@@ -66,7 +87,7 @@ export function usePosts(page = 1, perPage = 12) {
       });
 
     return () => controller.abort();
-  }, [page, perPage]);
+  }, [page, pageSize, search, categoriesKey]);
 
   return state;
 }

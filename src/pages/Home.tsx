@@ -1,12 +1,15 @@
 import { Link } from "react-router-dom";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { ArrowRight, ArrowUpRight, Calendar, ShieldCheck, Stethoscope, BookOpen } from "lucide-react";
+import ErrorMessage from "@/components/common/ErrorMessage";
+import Seo from "@/components/common/Seo";
 import { getFeaturedImageUrl, getFeaturedImageAlt } from "@/lib/wordpress";
 import LatestBlogPost from "@/components/blog/LatestBlogPost";
 import LoadingSpinner from "@/components/blog/LoadingSpinner";
 import { useHomePosts } from "@/hooks/useHomePosts";
 import { useHeroSlideshow } from "@/hooks/useHeroSlideshow";
 import { useNewsletter } from "@/hooks/useNewsletter";
+import { getMetaDescription } from "@/utils/seo";
 
 const HERO_SLIDES = [
   { src: "/images/hero/hero1.webp", alt: "Doctor consulting with a patient" },
@@ -93,22 +96,17 @@ export default function Home() {
   if (error) {
     return (
       <div className="flex min-h-[60vh] flex-col items-center justify-center px-4 text-center">
-        <div className="rounded-3xl border border-red-100 bg-red-50 px-10 py-12 shadow-sm">
-          <p className="text-xl font-semibold text-red-700">Unable to load content</p>
-          <p className="mt-2 text-sm text-red-500">{error}</p>
-          <Link
-            to="/blog"
-            className="mt-6 inline-flex items-center gap-2 rounded-full bg-red-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
-          >
-            Go to Blog <ArrowRight size={14} />
-          </Link>
-        </div>
+        <ErrorMessage title="Unable to load content" message={error} />
       </div>
     );
   }
 
   return (
     <div className="bg-white">
+      <Seo
+        title="Doctar | Health & Wellness"
+        description={getMetaDescription(featured?.excerpt.rendered || "Headless WordPress articles and health content.")}
+      />
 
       {/* ════════════════════════════════════════════════════════════
           HERO — fixed text, background image slides left-to-right
@@ -172,7 +170,7 @@ export default function Home() {
                 {/* actions */}
                 <div className="mt-8 flex flex-wrap items-center gap-3">
                   <Link
-                    to={`/blog/${featured.slug}`}
+                    to={`/post/${featured.slug}`}
                     className="group inline-flex items-center gap-2.5 rounded-full bg-white px-5 py-3 text-sm font-bold text-slate-900 shadow-lg shadow-black/30 transition-all hover:bg-slate-100 hover:shadow-xl hover:-translate-y-0.5 active:translate-y-0 sm:px-6"
                   >
                     Read Article
@@ -314,7 +312,7 @@ export default function Home() {
                       />
 
                       <Link
-                        to={`/blog/${post.slug}`}
+                        to={`/post/${post.slug}`}
                         className="group/btn mt-auto inline-flex w-fit items-center gap-1.5 text-[13px] font-semibold text-[#0f6cff] transition-all hover:gap-2.5"
                       >
                         Read article

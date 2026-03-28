@@ -1,11 +1,6 @@
 import { useEffect, useReducer, useRef } from "react";
 import { fetchPosts, type WordPressPost } from "@/lib/wordpress";
 
-// Fetches posts from the WordPress CMS for the homepage.
-// Returns:
-//   featured  - the most recent post (used in the hero)
-//   recent    - the next 6 posts (used in the articles grid)
-
 type State = {
   featured: WordPressPost | null;
   recent: WordPressPost[];
@@ -31,6 +26,8 @@ function reducer(state: State, action: Action): State {
       };
     case "error":
       return { ...state, loading: false, error: action.payload };
+    default:
+      return state;
   }
 }
 
@@ -52,7 +49,11 @@ export function useHomePosts() {
 
     dispatch({ type: "loading" });
 
-    fetchPosts(1, 7)
+    fetchPosts({
+      page: 1,
+      perPage: 7,
+      signal: controller.signal,
+    })
       .then(({ posts }) => {
         if (!controller.signal.aborted) {
           dispatch({ type: "success", payload: posts });
