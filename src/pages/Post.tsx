@@ -1,23 +1,33 @@
-import React from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import {
-  ArrowLeft,
-  Calendar,
-  CheckCircle2,
-  ChevronRight,
-  Clock,
-  ShieldCheck,
-  Stethoscope,
-} from "lucide-react";
-import { extractHeadings, sanitizeHtml } from "@/lib/sanitize";
-import { getFeaturedImageAlt, getFeaturedImageUrl } from "@/lib/wordpress";
-import { usePost } from "@/hooks/usePost";
+import { ArrowLeft, ArrowRight, Calendar } from "lucide-react";
 import BlogContent from "@/components/BlogContent";
-import { Toc } from "@/components/Toc";
+import {
+  fetchPostBySlug,
+  fetchPosts,
+  getFeaturedImageAlt,
+  getFeaturedImageUrl,
+  type WordPressPost,
+} from "@/lib/wordpress";
+import { sanitizeHtml } from "@/lib/sanitize";
 
-function readingTime(html: string) {
-  const words = html.replace(/<[^>]+>/g, "").split(/\s+/).filter(Boolean).length;
-  return Math.max(1, Math.round(words / 200));
+type PostState = {
+  post: WordPressPost | null;
+  loading: boolean;
+  error: string | null;
+  missing: boolean;
+};
+
+type RelatedState = {
+  posts: WordPressPost[];
+  loading: boolean;
+  error: string | null;
+};
+
+function getFirstImageFromHtml(html: string | undefined) {
+  if (!html) return "";
+  const match = html.match(/<img[^>]+src=["']([^"']+)["']/i);
+  return match?.[1] || "";
 }
 
 function formatDate(dateStr: string) {
@@ -28,45 +38,189 @@ function formatDate(dateStr: string) {
   });
 }
 
-function toPlainText(html: string) {
-  return sanitizeHtml(html).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+function DetailSkeleton() {
+  return (
+    <div className="min-h-screen bg-[#fafafa]">
+      <div className="border-b border-slate-200/80 bg-[#fafafa]">
+        <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
+          <div className="h-4 w-28 animate-pulse rounded-full bg-slate-100" />
+          <div className="mt-5 h-16 w-4/5 animate-pulse rounded-3xl bg-slate-100" />
+          <div className="mt-3 h-5 w-40 animate-pulse rounded-full bg-slate-100" />
+        </div>
+      </div>
+
+      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 lg:py-20">
+        <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-14">
+          <div className="space-y-6">
+            <div className="mx-auto aspect-[16/9] max-w-[780px] animate-pulse rounded-2xl bg-slate-100" />
+            <div className="mx-auto max-w-[780px] space-y-4 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm sm:p-8 lg:p-10">
+              {Array.from({ length: 10 }).map((_, index) => (
+                <div
+                  key={index}
+                  className={`h-4 animate-pulse rounded-full bg-slate-100 ${index % 3 === 0 ? "w-full" : index % 3 === 1 ? "w-5/6" : "w-4/5"}`}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            {Array.from({ length: 3 }).map((_, index) => (
+              <div key={index} className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-md">
+                <div className="h-48 animate-pulse bg-slate-100" />
+                <div className="space-y-3 p-4">
+                  <div className="h-5 w-full animate-pulse rounded-full bg-slate-100" />
+                  <div className="h-5 w-4/5 animate-pulse rounded-full bg-slate-100" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RelatedCard({ item }: { item: WordPressPost }) {
+  const imageUrl =
+    item._embedded?.["wp:featuredmedia"]?.[0]?.source_url ||
+    getFirstImageFromHtml(item.content?.rendered) ||
+    "";
+  const imageAlt = item._embedded?.["wp:featuredmedia"]?.[0]?.alt_text || item.title?.rendered || "Related article";
+
+  return (
+    <Link
+      to={`/blog/${item.slug}`}
+      className="group block overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-md transition duration-300 hover:-translate-y-1 hover:scale-[1.01] hover:shadow-lg"
+    >
+      <div className="h-48 overflow-hidden bg-slate-100">
+        {imageUrl ? (
+          <img
+            src={imageUrl}
+            alt={imageAlt}
+            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+            loading="lazy"
+          />
+        ) : (
+          <div className="flex h-full items-center justify-center bg-gradient-to-br from-slate-100 to-slate-200 text-sm font-medium text-slate-500">
+            No image available
+          </div>
+        )}
+      </div>
+
+      <div className="p-4">
+        <h3
+          className="line-clamp-2 text-lg font-medium leading-snug text-slate-900 transition-colors group-hover:text-slate-700"
+          style={{ fontFamily: "var(--font-family-serif)" }}
+          dangerouslySetInnerHTML={{ __html: sanitizeHtml(item.title?.rendered ?? "") }}
+        />
+      </div>
+    </Link>
+  );
 }
 
 export default function Post(): JSX.Element {
   const { slug = "" } = useParams<{ slug: string }>();
-  const { post, loading, error, missing } = usePost(slug);
+  const [state, setState] = useState<PostState>({
+    post: null,
+    loading: true,
+    error: null,
+    missing: false,
+  });
+  const [relatedState, setRelatedState] = useState<RelatedState>({
+    posts: [],
+    loading: true,
+    error: null,
+  });
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-white">
-        <div className="h-[420px] w-full animate-pulse bg-slate-100 lg:h-[520px]" />
-        <div className="mx-auto max-w-6xl px-6 py-10 lg:px-8">
-          <div className="grid gap-10 xl:grid-cols-[220px,minmax(0,1fr),260px]">
-            <div className="hidden xl:block h-72 rounded-[28px] bg-slate-100" />
-            <div className="rounded-[32px] bg-slate-50 px-8 py-10">
-              <div className="mb-4 h-3 w-24 animate-pulse rounded-full bg-slate-200" />
-              <div className="mb-3 h-10 w-3/4 animate-pulse rounded-xl bg-slate-200" />
-              <div className="mb-3 h-10 w-2/3 animate-pulse rounded-xl bg-slate-200" />
-              <div className="mt-8 space-y-3">
-                {Array.from({ length: 8 }).map((_, i) => (
-                  <div key={i} className={`h-4 animate-pulse rounded-full bg-slate-200 ${i % 3 === 2 ? "w-2/3" : "w-full"}`} />
-                ))}
-              </div>
-            </div>
-            <div className="hidden xl:block h-72 rounded-[28px] bg-slate-100" />
-          </div>
-        </div>
-      </div>
-    );
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadPost() {
+      try {
+        setState({ post: null, loading: true, error: null, missing: false });
+
+        if (!slug) {
+          setState({ post: null, loading: false, error: null, missing: true });
+          return;
+        }
+
+        const post = await fetchPostBySlug(slug);
+
+        if (controller.signal.aborted) return;
+
+        if (!post) {
+          setState({ post: null, loading: false, error: null, missing: true });
+          return;
+        }
+
+        setState({ post, loading: false, error: null, missing: false });
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setState({
+            post: null,
+            loading: false,
+            error: err instanceof Error ? err.message : "Failed to load post.",
+            missing: false,
+          });
+        }
+      }
+    }
+
+    void loadPost();
+
+    return () => controller.abort();
+  }, [slug]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadRelatedPosts() {
+      try {
+        setRelatedState({ posts: [], loading: true, error: null });
+
+        const { posts } = await fetchPosts(1, 4);
+
+        if (controller.signal.aborted) return;
+
+        const filtered = posts.filter((item) => item.id !== state.post?.id).slice(0, 3);
+
+        setRelatedState({
+          posts: filtered,
+          loading: false,
+          error: null,
+        });
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setRelatedState({
+            posts: [],
+            loading: false,
+            error: err instanceof Error ? err.message : "Failed to load related posts.",
+          });
+        }
+      }
+    }
+
+    if (state.post?.id) {
+      void loadRelatedPosts();
+    }
+
+    return () => controller.abort();
+  }, [state.post?.id]);
+
+  if (state.loading) {
+    return <DetailSkeleton />;
   }
 
-  if (error) {
+  if (state.error) {
     return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center px-6 text-center">
-        <div className="rounded-3xl border border-red-100 bg-red-50 px-10 py-12">
-          <p className="text-lg font-bold text-red-700">Unable to load article</p>
-          <p className="mt-1 text-sm text-red-500">{error}</p>
-          <Link to="/blog" className="mt-5 inline-flex rounded-full bg-red-600 px-5 py-2 text-sm font-semibold text-white hover:bg-red-700">
+      <div className="flex min-h-[60vh] items-center justify-center px-4">
+        <div className="rounded-[28px] border border-red-100 bg-red-50 px-8 py-10 text-center shadow-sm">
+          <p className="text-lg font-semibold text-red-700">Unable to load article</p>
+          <p className="mt-2 text-sm text-red-500">{state.error}</p>
+          <Link
+            to="/blog"
+            className="mt-5 inline-flex items-center gap-2 rounded-full bg-red-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
+          >
             Back to articles
           </Link>
         </div>
@@ -74,200 +228,120 @@ export default function Post(): JSX.Element {
     );
   }
 
-  if (missing || !post) {
+  if (state.missing || !state.post) {
     return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center px-6 text-center">
-        <div className="rounded-3xl border border-slate-100 bg-white px-10 py-12 shadow-sm">
-          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#0f6cff]">404</p>
-          <h1 className="mt-3 text-2xl font-bold text-slate-900" style={{ fontFamily: "var(--font-family-serif)" }}>
-            Article not found
-          </h1>
-          <p className="mt-2 text-sm text-slate-500">
-            No article found for <span className="font-semibold text-slate-800">{slug}</span>.
-          </p>
-          <Link to="/blog" className="mt-5 inline-flex items-center gap-1.5 rounded-full bg-[#0f6cff] px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700">
-            <ArrowLeft size={13} /> Back to articles
+      <div className="flex min-h-[60vh] items-center justify-center px-4">
+        <div className="rounded-[28px] border border-slate-200 bg-white px-8 py-10 text-center shadow-sm">
+          <p className="text-lg font-semibold text-slate-900">Article not found</p>
+          <p className="mt-2 text-sm text-slate-500">No article found for the slug "{slug}".</p>
+          <Link
+            to="/blog"
+            className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#0f6cff] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
+          >
+            Back to articles
           </Link>
         </div>
       </div>
     );
   }
 
-  const imageUrl = getFeaturedImageUrl(post);
-  const mins = readingTime(post.content.rendered);
-  const excerpt = toPlainText(post.excerpt.rendered);
-  const intro = excerpt && excerpt !== "Protected:" ? excerpt : "Clear, evidence-led health guidance designed to be easy to read, easy to trust, and easy to revisit when you need it.";
-  const headings = extractHeadings(post.content.rendered);
+  const post = state.post;
+  const featuredImage = getFeaturedImageUrl(post);
+  const featuredAlt = getFeaturedImageAlt(post);
 
   return (
-    <div className="min-h-screen bg-[linear-gradient(180deg,#f4f9fc_0%,#ffffff_14%,#ffffff_100%)]">
-      {imageUrl ? (
-        <section className="relative overflow-hidden bg-[#102235]">
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(117,194,255,0.24),transparent_35%),radial-gradient(circle_at_top_right,rgba(27,179,146,0.22),transparent_30%)]" />
-          <div className="relative h-[440px] lg:h-[560px]">
-            <img
-              src={imageUrl}
-              alt={getFeaturedImageAlt(post)}
-              className="absolute inset-0 h-full w-full object-cover opacity-60"
-              loading="eager"
-            />
-            <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(10,18,30,0.2)_0%,rgba(10,18,30,0.48)_40%,rgba(10,18,30,0.92)_100%)]" />
+    <div className="min-h-screen bg-[#fafafa]">
+      <div className="border-b border-slate-200/80 bg-[#fafafa]">
+        <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
+          <Link
+            to="/blog"
+            className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-slate-500 transition hover:text-slate-700"
+          >
+            <ArrowLeft size={14} />
+            All Articles
+          </Link>
 
-            <div className="relative mx-auto flex h-full max-w-6xl flex-col justify-between px-6 pb-10 pt-8 lg:px-8 lg:pb-14">
-              <Link
-                to="/blog"
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-4 py-1.5 text-[13px] font-semibold text-white backdrop-blur-sm ring-1 ring-white/20 transition hover:bg-white/20"
-              >
-                <ArrowLeft size={13} /> All Articles
-              </Link>
+          <h1
+            className="max-w-[900px] text-[2.25rem] font-bold leading-[1.1] tracking-[-0.04em] text-slate-900 sm:text-[2.75rem] lg:text-[3.75rem] xl:text-[4rem]"
+            style={{ fontFamily: "var(--font-family-serif)" }}
+            dangerouslySetInnerHTML={{ __html: sanitizeHtml(post.title?.rendered ?? "") }}
+          />
 
-              <div className="max-w-4xl">
-                <div className="mb-5 flex flex-wrap items-center gap-3">
-                  <span className="inline-flex items-center gap-2 rounded-full border border-emerald-300/35 bg-emerald-300/10 px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-200">
-                    <ShieldCheck size={13} />
-                    Health Library
-                  </span>
-                  <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/8 px-3.5 py-1.5 text-[12px] font-medium text-slate-200">
-                    <Calendar size={12} />
-                    Updated {formatDate(post.date)}
-                  </span>
-                  <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/8 px-3.5 py-1.5 text-[12px] font-medium text-slate-200">
-                    <Clock size={12} />
-                    {mins} min read
-                  </span>
-                </div>
-
-                <h1
-                  className="max-w-3xl text-3xl font-bold leading-[1.05] tracking-tight text-white sm:text-4xl lg:text-[4rem]"
-                  style={{ fontFamily: "var(--font-family-serif)" }}
-                  dangerouslySetInnerHTML={{ __html: sanitizeHtml(post.title.rendered) }}
-                />
-
-                <p className="mt-5 max-w-2xl text-[1.05rem] leading-8 text-slate-200/90 lg:text-[1.125rem]">
-                  {intro}
-                </p>
-
-                <div className="mt-8 flex flex-wrap gap-3 text-sm text-slate-200">
-                  <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/8 px-4 py-2">
-                    <CheckCircle2 size={14} className="text-emerald-300" />
-                    Clear, patient-friendly guidance
-                  </span>
-                  <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/8 px-4 py-2">
-                    <Stethoscope size={14} className="text-sky-300" />
-                    Structured for long-form reading
-                  </span>
-                </div>
-              </div>
-            </div>
+          <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-slate-500">
+            <span className="font-medium text-slate-700">By Doctar Editorial Team</span>
+            <span className="hidden h-1 w-1 rounded-full bg-slate-300 sm:inline-block" />
+            <span className="inline-flex items-center gap-2">
+              <Calendar size={14} />
+              <span>Published: {formatDate(post.date)}</span>
+            </span>
           </div>
-        </section>
-      ) : (
-        <section className="border-b border-slate-200/80 bg-[linear-gradient(180deg,#eef7fb_0%,#ffffff_100%)] px-6 pb-10 pt-10 lg:px-8 lg:pb-14">
-          <div className="mx-auto max-w-4xl">
-            <Link
-              to="/blog"
-              className="mb-6 inline-flex items-center gap-1.5 text-sm font-semibold text-[#0f6cff] hover:text-blue-800"
-            >
-              <ArrowLeft size={14} /> All Articles
-            </Link>
+        </div>
+      </div>
 
-            <div className="mb-5 flex flex-wrap items-center gap-3">
-              <span className="inline-flex items-center gap-2 rounded-full border border-sky-200 bg-sky-50 px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-sky-700">
-                <ShieldCheck size={13} />
-                Health Library
-              </span>
-              <time className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-[12px] text-slate-600">
-                <Calendar size={12} /> Updated {formatDate(post.date)}
-              </time>
-              <span className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-[12px] text-slate-600">
-                <Clock size={12} /> {mins} min read
-              </span>
-            </div>
-
-            <h1
-              className="max-w-3xl text-4xl font-bold leading-[1.08] tracking-tight text-slate-900 lg:text-[4rem]"
-              style={{ fontFamily: "var(--font-family-serif)" }}
-              dangerouslySetInnerHTML={{ __html: sanitizeHtml(post.title.rendered) }}
-            />
-
-            <p className="mt-5 max-w-2xl text-[1.05rem] leading-8 text-slate-600 lg:text-[1.125rem]">
-              {intro}
-            </p>
-          </div>
-        </section>
-      )}
-
-      <div className="mx-auto max-w-7xl px-6 py-10 lg:px-8 lg:py-14">
-        <div className="grid gap-10 xl:grid-cols-[220px,minmax(0,1fr),260px]">
-          <aside className="hidden xl:block">
-            {headings.length > 0 && (
-              <div className="sticky top-24 rounded-[28px] border border-slate-200 bg-slate-50/80 p-5 shadow-[0_10px_30px_rgba(15,23,42,0.04)] backdrop-blur">
-                <Toc items={headings.map(({ id, text }) => ({ id, label: text }))} />
-              </div>
-            )}
-          </aside>
-
+      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 lg:py-20">
+        <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-14">
           <main className="min-w-0">
-            <div className="mx-auto max-w-[760px] rounded-[32px] border border-slate-200/80 bg-white px-6 py-8 shadow-[0_18px_60px_rgba(15,23,42,0.05)] sm:px-8 lg:px-12 lg:py-12">
-              {!imageUrl && (
-                <div className="mb-8 flex flex-wrap gap-3 border-b border-slate-200 pb-6 text-sm text-slate-600">
-                  <span className="inline-flex items-center gap-2 rounded-full bg-slate-50 px-3 py-1.5">
-                    <CheckCircle2 size={14} className="text-emerald-600" />
-                    Evidence-led formatting
-                  </span>
-                  <span className="inline-flex items-center gap-2 rounded-full bg-slate-50 px-3 py-1.5">
-                    <Stethoscope size={14} className="text-sky-600" />
-                    Designed for high readability
-                  </span>
+            <div className="mx-auto max-w-[780px]">
+              {featuredImage ? (
+                <div className="mb-8 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-md">
+                <img
+                  src={featuredImage}
+                  alt={featuredAlt}
+                  className="aspect-[16/9] w-full object-cover"
+                  loading="eager"
+                />
                 </div>
-              )}
+              ) : null}
 
-              <BlogContent content={post.content.rendered} />
-
-              <div className="mt-16 rounded-[28px] border border-sky-100 bg-[linear-gradient(135deg,#f6fbff_0%,#eff8f7_100%)] p-6">
-                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-sky-700">Reader support</p>
-                <h2 className="mt-3 text-2xl font-bold text-slate-900" style={{ fontFamily: "var(--font-family-serif)" }}>
-                  Keep exploring trusted health guidance
-                </h2>
-                <p className="mt-3 max-w-2xl text-[15px] leading-7 text-slate-600">
-                  Browse more articles, revisit related conditions, and keep the reading experience consistent across every imported WordPress post without changing your CMS structure.
-                </p>
-                <div className="mt-6 flex flex-wrap gap-3">
-                  <Link
-                    to="/blog"
-                    className="inline-flex items-center gap-2 rounded-full bg-[#0f6cff] px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-200 transition hover:bg-blue-700"
-                  >
-                    All Articles <ChevronRight size={14} />
-                  </Link>
-                  <Link
-                    to="/"
-                    className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-[#0f6cff]/40 hover:text-[#0f6cff]"
-                  >
-                    Back Home
-                  </Link>
-                </div>
+              <div className="rounded-2xl border border-slate-200/80 bg-white px-6 py-8 shadow-sm sm:px-9 sm:py-10 lg:px-10 lg:py-12">
+                <BlogContent content={post.content?.rendered ?? ""} />
               </div>
             </div>
           </main>
 
-          <aside className="hidden xl:block">
-            <div className="sticky top-24 space-y-4">
-              <div className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-[0_10px_30px_rgba(15,23,42,0.04)]">
-                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-700">Why this reads better</p>
-                <ul className="mt-4 space-y-3 text-sm leading-6 text-slate-600">
-                  <li className="flex gap-2">
-                    <CheckCircle2 size={16} className="mt-1 shrink-0 text-emerald-600" />
-                    Narrow reading width and calmer typography for long-form healthcare content.
-                  </li>
-                  <li className="flex gap-2">
-                    <CheckCircle2 size={16} className="mt-1 shrink-0 text-emerald-600" />
-                    Better spacing for paragraphs, headings, lists, quotes, tables, and images.
-                  </li>
-                  <li className="flex gap-2">
-                    <CheckCircle2 size={16} className="mt-1 shrink-0 text-emerald-600" />
-                    Frontend-only cleanup for imported WordPress HTML and repeated CSV formatting issues.
-                  </li>
-                </ul>
+          <aside className="min-w-0">
+            <div className="lg:sticky lg:top-28">
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6">
+                <h2 className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-500">
+                  Related Articles
+                </h2>
+
+                {relatedState.loading ? (
+                  <div className="mt-5 space-y-4">
+                    {Array.from({ length: 3 }).map((_, index) => (
+                      <div key={index} className="overflow-hidden rounded-2xl border border-slate-200/80">
+                        <div className="h-48 animate-pulse bg-slate-100" />
+                        <div className="space-y-3 p-4">
+                          <div className="h-4 w-full animate-pulse rounded-full bg-slate-100" />
+                          <div className="h-4 w-4/5 animate-pulse rounded-full bg-slate-100" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : relatedState.error ? (
+                  <div className="mt-5 rounded-2xl border border-red-100 bg-red-50 px-4 py-5 text-sm text-red-600">
+                    {relatedState.error}
+                  </div>
+                ) : (
+                  <div className="mt-5 space-y-4">
+                    {relatedState.posts.map((item) => (
+                      <RelatedCard key={item.id} item={item} />
+                    ))}
+                    {relatedState.posts.length === 0 ? (
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-5 text-sm text-slate-500">
+                        No related articles available right now.
+                      </div>
+                    ) : null}
+                  </div>
+                )}
+
+                <Link
+                  to="/blog"
+                  className="mt-6 inline-flex items-center gap-2 text-sm font-medium text-slate-600 transition hover:text-slate-900"
+                >
+                  View all articles
+                  <ArrowRight size={14} />
+                </Link>
               </div>
             </div>
           </aside>

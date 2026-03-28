@@ -5,6 +5,7 @@ import { Layout } from "@/components/layout";
 
 import Home from "@/pages/Home";
 import BlogList from "@/pages/BlogList";
+import CMSPage from "@/pages/CMSPage";
 import Post from "@/pages/Post";
 import NotFound from "@/pages/NotFound";
 import CategoryPage from "@/pages/CategoryPage";
@@ -39,6 +40,7 @@ function App() {
       <Layout>
         <Routes>
           <Route path="/" element={<Home />} />
+          <Route path="/about" element={<CMSPage slug={["about", "about-us"]} />} />
           <Route path="/blog" element={<BlogList />} />
           <Route path="/blog/:slug" element={<Post />} />
 

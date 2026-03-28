@@ -31,14 +31,14 @@ interface FooterProps {
 
 export function Footer({ hideNewsletter }: FooterProps) {
   return (
-    <footer className="border-t bg-card">
-      {!hideNewsletter && <div className="border-b bg-primary/5">
-        <div className="container py-8">
+    <footer className="border-t border-white/10 bg-black text-[#f5f5f0]">
+      {!hideNewsletter && <div className="border-b border-white/10 bg-black">
+        <div className="container py-8 sm:py-10">
           <div className="mx-auto max-w-xl text-center">
-            <h3 className="mb-2 text-xl font-semibold">
+            <h3 className="mb-2 text-xl font-semibold text-[#f8f7f2] sm:text-2xl">
               Subscribe to Our Health Newsletter
             </h3>
-            <p className="mb-4 text-sm text-muted-foreground">
+            <p className="mb-5 text-sm leading-6 text-[#d8d6cf]">
               Get the latest health tips, medical news, and wellness advice
               delivered to your inbox weekly.
             </p>
@@ -46,9 +46,12 @@ export function Footer({ hideNewsletter }: FooterProps) {
               <Input
                 type="email"
                 placeholder="Enter your email"
-                className="flex-1"
+                className="h-12 flex-1 border-white/15 bg-[#111111] text-[#f5f5f0] placeholder:text-[#b7b4ac] focus-visible:ring-[#0f6cff]"
               />
-              <Button type="submit" className="sm:w-auto">
+              <Button
+                type="submit"
+                className="h-12 bg-[#0f6cff] px-6 font-semibold text-white hover:bg-[#0a56cc] sm:w-auto"
+              >
                 <Mail className="mr-2 h-4 w-4" />
                 Subscribe
               </Button>
@@ -67,27 +70,47 @@ export function Footer({ hideNewsletter }: FooterProps) {
                 <span className="text-sm sm:text-lg font-bold text-white">Doctar</span>
               </div>
             </Link>
-            <p className="mb-4 max-w-sm text-xs sm:text-sm text-muted-foreground">
+            <p className="mb-4 max-w-sm text-xs leading-6 text-[#d8d6cf] sm:text-sm">
               Your trusted source for evidence-based health information. All
               content is medically reviewed by healthcare professionals.
             </p>
             <div className="flex gap-3">
-              <Button variant="outline" size="icon" asChild>
+              <Button
+                variant="outline"
+                size="icon"
+                asChild
+                className="border-white/15 bg-transparent text-[#e8e5dc] hover:border-white/25 hover:bg-white/10 hover:text-[#fffdf8]"
+              >
                 <a href="#" aria-label="Facebook">
                   <Facebook className="h-4 w-4" />
                 </a>
               </Button>
-              <Button variant="outline" size="icon" asChild>
+              <Button
+                variant="outline"
+                size="icon"
+                asChild
+                className="border-white/15 bg-transparent text-[#e8e5dc] hover:border-white/25 hover:bg-white/10 hover:text-[#fffdf8]"
+              >
                 <a href="#" aria-label="Twitter">
                   <Twitter className="h-4 w-4" />
                 </a>
               </Button>
-              <Button variant="outline" size="icon" asChild>
+              <Button
+                variant="outline"
+                size="icon"
+                asChild
+                className="border-white/15 bg-transparent text-[#e8e5dc] hover:border-white/25 hover:bg-white/10 hover:text-[#fffdf8]"
+              >
                 <a href="#" aria-label="Instagram">
                   <Instagram className="h-4 w-4" />
                 </a>
               </Button>
-              <Button variant="outline" size="icon" asChild>
+              <Button
+                variant="outline"
+                size="icon"
+                asChild
+                className="border-white/15 bg-transparent text-[#e8e5dc] hover:border-white/25 hover:bg-white/10 hover:text-[#fffdf8]"
+              >
                 <a href="#" aria-label="YouTube">
                   <Youtube className="h-4 w-4" />
                 </a>
@@ -97,13 +120,13 @@ export function Footer({ hideNewsletter }: FooterProps) {
 
           {}
           <div>
-            <h4 className="mb-4 text-sm sm:text-base font-semibold">Categories</h4>
+            <h4 className="mb-4 text-sm font-semibold uppercase tracking-[0.14em] text-[#f8f7f2] sm:text-base">Categories</h4>
             <ul className="space-y-2">
               {footerLinks.categories.map((link) => (
                 <li key={link.title}>
                   <Link
                     to={link.href}
-                    className="text-xs sm:text-sm text-muted-foreground hover:text-foreground transition-colors"
+                    className="text-xs text-[#d8d6cf] transition-colors hover:text-[#fffdf8] sm:text-sm"
                   >
                     {link.title}
                   </Link>
@@ -114,13 +137,13 @@ export function Footer({ hideNewsletter }: FooterProps) {
 
           {}
           <div>
-            <h4 className="mb-4 text-sm sm:text-base font-semibold">About</h4>
+            <h4 className="mb-4 text-sm font-semibold uppercase tracking-[0.14em] text-[#f8f7f2] sm:text-base">About</h4>
             <ul className="space-y-2">
               {footerLinks.about.map((link) => (
                 <li key={link.title}>
                   <Link
                     to={link.href}
-                    className="text-xs sm:text-sm text-muted-foreground hover:text-foreground transition-colors"
+                    className="text-xs text-[#d8d6cf] transition-colors hover:text-[#fffdf8] sm:text-sm"
                   >
                     {link.title}
                   </Link>
@@ -131,13 +154,13 @@ export function Footer({ hideNewsletter }: FooterProps) {
 
           {}
           <div>
-            <h4 className="mb-4 text-sm sm:text-base font-semibold">Legal</h4>
+            <h4 className="mb-4 text-sm font-semibold uppercase tracking-[0.14em] text-[#f8f7f2] sm:text-base">Legal</h4>
             <ul className="space-y-2">
               {footerLinks.legal.map((link) => (
                 <li key={link.title}>
                   <Link
                     to={link.href}
-                    className="text-xs sm:text-sm text-muted-foreground hover:text-foreground transition-colors"
+                    className="text-xs text-[#d8d6cf] transition-colors hover:text-[#fffdf8] sm:text-sm"
                   >
                     {link.title}
                   </Link>
@@ -149,12 +172,12 @@ export function Footer({ hideNewsletter }: FooterProps) {
       </div>
 
       {}
-      <div className="border-t">
+      <div className="border-t border-white/10">
         <div className="container flex flex-col items-center justify-between gap-3 py-4 sm:py-6 sm:flex-row">
-          <p className="text-center text-xs sm:text-sm text-muted-foreground">
+          <p className="text-center text-xs text-[#b7b4ac] sm:text-sm">
             © {new Date().getFullYear()} Doctar. All rights reserved.
           </p>
-          <p className="text-center text-[10px] sm:text-xs text-muted-foreground">
+          <p className="text-center text-[10px] text-[#b7b4ac] sm:text-xs">
             Medical Disclaimer: Content is for informational purposes only and
             not a substitute for professional medical advice.
           </p>

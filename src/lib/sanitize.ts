@@ -6,6 +6,12 @@ export type ArticleHeading = {
   text: string;
 };
 
+export type ArticleTableSummary = {
+  index: number;
+  heading?: string;
+  columns: string[];
+};
+
 /**
  * Sanitize HTML from WordPress before using dangerouslySetInnerHTML.
  * Strips scripts, event handlers, and dangerous attributes while
@@ -207,4 +213,43 @@ export function extractHeadings(html: string): ArticleHeading[] {
   });
 
   return headings;
+}
+
+export function extractTableSummaries(html: string): ArticleTableSummary[] {
+  const processed = processContent(html);
+  const tables: ArticleTableSummary[] = [];
+  let lastHeading = "";
+
+  const headingRegex = /<h([23]) id="([^"]+)">([\s\S]*?)<\/h\1>|<div class="article-table-wrap"><table[\s\S]*?<\/table><\/div>/gi;
+  let match: RegExpExecArray | null;
+
+  while ((match = headingRegex.exec(processed)) !== null) {
+    const [fullMatch, headingLevel, _headingId, headingInner] = match;
+
+    if (headingLevel && headingInner) {
+      lastHeading = stripTags(headingInner);
+      continue;
+    }
+
+    const headerMatches = [...fullMatch.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/gi)];
+    let columns = headerMatches.map((headerMatch) => stripTags(headerMatch[1])).filter(Boolean);
+
+    if (columns.length === 0) {
+      const firstRowMatch = fullMatch.match(/<tr[^>]*>([\s\S]*?)<\/tr>/i);
+      if (firstRowMatch) {
+        const cellMatches = [...firstRowMatch[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)];
+        columns = cellMatches.map((cellMatch) => stripTags(cellMatch[1])).filter(Boolean);
+      }
+    }
+
+    if (columns.length > 0) {
+      tables.push({
+        index: tables.length + 1,
+        heading: lastHeading || undefined,
+        columns: columns.slice(0, 4),
+      });
+    }
+  }
+
+  return tables;
 }

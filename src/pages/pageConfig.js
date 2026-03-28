@@ -8,8 +8,8 @@ const pageConfig = {
   },
   about: {
     title: 'About Us',
-    description: 'Learn more about our company',
-    content: 'We are a health-focused company providing reliable information.'
+    description: 'Learn more about Doctar and our approach to trusted health content.',
+    content: ''
   },
   contact: {
     title: 'Contact',

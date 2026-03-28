@@ -28,6 +28,21 @@ export type WordPressPostsResponse = {
   totalPages: number;
 };
 
+export type WordPressPage = {
+  id: number;
+  slug: string;
+  date: string;
+  title: {
+    rendered: string;
+  };
+  excerpt: {
+    rendered: string;
+  };
+  content: {
+    rendered: string;
+  };
+};
+
 const WORDPRESS_API_BASE_URL = (
   import.meta.env.VITE_WORDPRESS_API_BASE_URL ||
   "http://localhost:10004/wp-json/wp/v2"
@@ -90,6 +105,15 @@ export async function fetchPostBySlug(slug: string): Promise<WordPressPost | nul
   const posts = await getJsonOrThrow<WordPressPost[]>(response);
 
   return posts[0] || null;
+}
+
+export async function fetchPageBySlug(slug: string): Promise<WordPressPage | null> {
+  const params = new URLSearchParams({ slug });
+  const response = await fetch(`${WORDPRESS_API_BASE_URL}/pages?${params}`);
+
+  const pages = await getJsonOrThrow<WordPressPage[]>(response);
+
+  return pages[0] || null;
 }
 
 export async function fetchPostsBySearch(

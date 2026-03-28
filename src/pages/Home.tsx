@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { ArrowRight, ArrowUpRight, Calendar, ShieldCheck, Stethoscope, BookOpen } from "lucide-react";
 import { getFeaturedImageUrl, getFeaturedImageAlt } from "@/lib/wordpress";
+import LatestBlogPost from "@/components/blog/LatestBlogPost";
 import LoadingSpinner from "@/components/blog/LoadingSpinner";
 import { useHomePosts } from "@/hooks/useHomePosts";
 import { useHeroSlideshow } from "@/hooks/useHeroSlideshow";
@@ -14,22 +15,22 @@ const HERO_SLIDES = [
 ];
 
 const CATEGORY_CHIPS = [
-  { label: "Heart Health",    emoji: "❤️" },
-  { label: "Mental Health",   emoji: "🧠" },
-  { label: "Nutrition",       emoji: "🥗" },
-  { label: "Fitness",         emoji: "🏃" },
-  { label: "Sleep",           emoji: "😴" },
-  { label: "Diabetes",        emoji: "💉" },
-  { label: "Skin Health",     emoji: "✨" },
-  { label: "Women's Health",  emoji: "🌸" },
+  { label: "Heart Health", emoji: "❤️" },
+  { label: "Mental Health", emoji: "🧠" },
+  { label: "Nutrition", emoji: "🥗" },
+  { label: "Fitness", emoji: "🏃" },
+  { label: "Sleep", emoji: "😴" },
+  { label: "Diabetes", emoji: "💉" },
+  { label: "Skin Health", emoji: "✨" },
+  { label: "Women's Health", emoji: "🌸" },
   { label: "Pain Management", emoji: "🩹" },
-  { label: "Eye Health",      emoji: "👁️" },
+  { label: "Eye Health", emoji: "👁️" },
 ];
 
 const TRUST_ITEMS = [
   { icon: ShieldCheck, text: "Medically reviewed content" },
   { icon: Stethoscope, text: "Written by health professionals" },
-  { icon: BookOpen,    text: "Evidence-based articles" },
+  { icon: BookOpen, text: "Evidence-based articles" },
 ];
 
 function formatDate(dateStr: string) {
@@ -201,9 +202,8 @@ export default function Home() {
             {HERO_SLIDES.map((_, i) => (
               <span
                 key={i}
-                className={`block rounded-full transition-all duration-500 ${
-                  i === current ? "h-2 w-8 bg-white" : "h-2 w-2 bg-white/40"
-                }`}
+                className={`block rounded-full transition-all duration-500 ${i === current ? "h-2 w-8 bg-white" : "h-2 w-2 bg-white/40"
+                  }`}
               />
             ))}
           </div>
@@ -242,6 +242,8 @@ export default function Home() {
       {/* ════════════════════════════════════════════════════════════
           LATEST ARTICLES
       ════════════════════════════════════════════════════════════ */}
+      <LatestBlogPost />
+
       {recent.length > 0 && (
         <section className="py-16 lg:py-20">
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
@@ -396,7 +398,7 @@ export default function Home() {
             </button>
           </form>
           {newsletterMessage && (
-            <p className={`mt-3 text-xs ${ newsletterState === "error" ? "text-red-400" : "text-emerald-400" }`}>
+            <p className={`mt-3 text-xs ${newsletterState === "error" ? "text-red-400" : "text-emerald-400"}`}>
               {newsletterMessage}
             </p>
           )}

@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Menu, Search, User, X } from "lucide-react";
+import { Brain, Eye, HeartPulse, Mail, Menu, Pill, Search, User, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,11 +7,19 @@ import { cn } from "@/lib/utils";
 import { navigationCategories as categories } from "@/data/categories";
 import featuredList from "@/data/featuredList";
 import NavDropdownPanel from "@/components/NavDropdownPanel";
-import { searchContent } from "@/lib/searchIndex";
+import { fetchPostsBySearch } from "@/lib/wordpress";
+import { useNewsletter } from "@/hooks/useNewsletter";
 
 type NavLinkItem = {
   title: string;
   href: string;
+};
+
+type SearchSuggestion = {
+  id: number;
+  title: string;
+  slug: string;
+  category?: string;
 };
 
 function flattenCategoryLinks(category: (typeof categories)[0]): NavLinkItem[] {
@@ -34,88 +42,138 @@ function flattenCategoryLinks(category: (typeof categories)[0]): NavLinkItem[] {
   return items;
 }
 
+function highlightSuggestion(text: string, query: string) {
+  if (!query.trim()) return text;
+
+  const normalizedQuery = query.trim();
+  const lowerText = text.toLowerCase();
+  const lowerQuery = normalizedQuery.toLowerCase();
+  const start = lowerText.indexOf(lowerQuery);
+
+  if (start === -1) return text;
+
+  const end = start + normalizedQuery.length;
+
+  return (
+    <>
+      {text.slice(0, start)}
+      <mark className="rounded-sm bg-blue-50 px-0.5 text-gray-900">{text.slice(start, end)}</mark>
+      {text.slice(end)}
+    </>
+  );
+}
+
 function SearchBox({
   query,
   setQuery,
+  debouncedQuery,
   suggestOpen,
   setSuggestOpen,
   suggestions,
   onKeyDown,
-  navigate,
+  activeIndex,
+  setActiveIndex,
+  onSelectSuggestion,
+  recentSearches,
   compact = false,
 }: {
   query: string;
   setQuery: (value: string) => void;
+  debouncedQuery: string;
   suggestOpen: boolean;
   setSuggestOpen: (open: boolean) => void;
-  suggestions: Array<{ title: string; href: string; type: string; category: string }>;
+  suggestions: SearchSuggestion[];
   onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
-  navigate: ReturnType<typeof useNavigate>;
+  activeIndex: number;
+  setActiveIndex: (value: number) => void;
+  onSelectSuggestion: (suggestion: SearchSuggestion | null, fallbackQuery?: string) => void;
+  recentSearches: SearchSuggestion[];
   compact?: boolean;
 }) {
+  const showRecent = !debouncedQuery && recentSearches.length > 0;
+  const visibleSuggestions: SearchSuggestion[] = showRecent ? recentSearches : suggestions;
+  const showNoResults = Boolean(debouncedQuery) && suggestions.length === 0;
+
   return (
-    <div className="relative">
-      <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+    <div className="relative mx-auto w-full max-w-2xl">
+      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
       <Input
         type="search"
         placeholder="Search health topics..."
         className={cn(
-          "w-full rounded-full border-gray-300 bg-white pl-10 pr-4 shadow-sm",
-          compact ? "py-2.5 text-sm" : "py-2"
+          "w-full rounded-full border-gray-300 bg-white pl-10 pr-4 shadow-sm transition-all duration-200 focus-visible:border-gray-400 focus-visible:ring-2 focus-visible:ring-blue-100",
+          compact ? "py-2.5 text-sm" : "py-2.5 text-sm md:py-3 md:text-base"
         )}
         value={query}
-        onFocus={() => setSuggestOpen(true)}
-        onChange={(e) => setQuery(e.target.value)}
+        onFocus={() => {
+          if (debouncedQuery || recentSearches.length > 0) {
+            setSuggestOpen(true);
+          }
+        }}
+        onChange={(e) => {
+          const nextValue = e.target.value;
+          setQuery(nextValue);
+          setSuggestOpen(nextValue.trim().length >= 2 || (nextValue.trim().length === 0 && recentSearches.length > 0));
+          setActiveIndex(-1);
+        }}
         onKeyDown={onKeyDown}
-        onBlur={() => setTimeout(() => setSuggestOpen(false), 200)}
+        onBlur={() => setTimeout(() => setSuggestOpen(false), 260)}
+        role="combobox"
+        aria-expanded={suggestOpen}
+        aria-autocomplete="list"
+        aria-controls="header-search-suggestions"
+        aria-activedescendant={activeIndex >= 0 ? `header-search-option-${activeIndex}` : undefined}
       />
 
-      {suggestOpen && suggestions.length > 0 && (
+      {suggestOpen && (visibleSuggestions.length > 0 || showNoResults) && (
         <div
+          id="header-search-suggestions"
           role="listbox"
           aria-label="Search suggestions"
-          className="absolute top-full left-0 z-[9999] mt-2 w-full overflow-y-auto rounded-2xl border border-gray-200 bg-white shadow-xl max-h-80"
+          className="absolute left-0 top-full z-[9999] mt-2 max-h-80 w-full overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-lg transition-all duration-200"
         >
           <div className="p-2">
             <div className="mb-2 px-2 text-xs font-semibold uppercase tracking-wide text-gray-600">
-              Search Suggestions
+              {showRecent ? "Recent Searches" : "Search Suggestions"}
             </div>
+
             <div className="space-y-1">
-              {suggestions.map((suggestion, index) => (
-                <a
-                  key={index}
-                  href={suggestion.href}
+              {visibleSuggestions.map((suggestion, index) => (
+                <button
+                  key={`${suggestion.slug}-${suggestion.title}-${index}`}
+                  id={`header-search-option-${index}`}
+                  type="button"
+                  role="option"
+                  aria-selected={activeIndex === index}
                   onMouseDown={(e) => {
                     e.preventDefault();
-                    setQuery(suggestion.title);
-                    setSuggestOpen(false);
-                    navigate(suggestion.href);
+                    onSelectSuggestion(suggestion);
                   }}
-                  className="group flex items-center justify-between rounded-xl bg-white px-3 py-2 text-left text-gray-900 transition-colors hover:bg-gray-50"
+                  onMouseEnter={() => setActiveIndex(index)}
+                  className={cn(
+                    "group flex w-full items-center justify-between rounded-xl px-3 py-3 text-left transition-all duration-200 hover:bg-gray-100",
+                    activeIndex === index ? "bg-gray-100" : "bg-white"
+                  )}
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium text-gray-900">{suggestion.title}</div>
+                    <div className="truncate text-sm font-medium text-gray-900 md:text-[0.95rem]">
+                      {highlightSuggestion(suggestion.title, debouncedQuery)}
+                    </div>
                     <div className="text-xs capitalize text-gray-500">
-                      {suggestion.type} • {suggestion.category.replace("-", " ")}
+                      {showRecent ? "Recent blog post" : suggestion.category || "Blog post"}
                     </div>
                   </div>
                   <div className="ml-2 opacity-0 transition-opacity group-hover:opacity-100">
-                    <span className="text-xs text-blue-600">→</span>
+                    <span className="text-xs text-blue-600">&rarr;</span>
                   </div>
-                </a>
+                </button>
               ))}
+
+              {showNoResults ? (
+                <div className="rounded-xl px-3 py-3 text-sm text-gray-500">No results found</div>
+              ) : null}
             </div>
-            {suggestions.length >= 10 && (
-              <div className="mt-3 border-t border-gray-100 pt-2">
-                <Link
-                  to={`/search?q=${encodeURIComponent(query)}`}
-                  onClick={() => setSuggestOpen(false)}
-                  className="block rounded-xl bg-white px-3 py-2 text-left text-sm font-medium text-blue-600 transition-colors hover:bg-blue-50"
-                >
-                  View all results for "{query}"
-                </Link>
-              </div>
-            )}
+
           </div>
         </div>
       )}
@@ -125,15 +183,40 @@ function SearchBox({
 
 export function Header() {
   const spotlight = [
-    { title: "Controlling Ulcerative Colitis", icon: "/icons/colitis.svg", link: "/sponsored-topics" },
-    { title: "Navigating Life with Bipolar Disorder", icon: "/icons/bipolar.svg", link: "/sponsored-topics" },
-    { title: "Mastering Geographic Atrophy", icon: "/icons/atrophy.svg", link: "/sponsored-topics" },
-    { title: "Managing Type 2 Diabetes", icon: "/icons/diabetes.svg", link: "/sponsored-topics" },
+    {
+      title: "Controlling Ulcerative Colitis",
+      icon: HeartPulse,
+      iconClassName: "text-emerald-600",
+      link: "/sponsored-topics",
+    },
+    {
+      title: "Navigating Life with Bipolar Disorder",
+      icon: Brain,
+      iconClassName: "text-violet-600",
+      link: "/sponsored-topics",
+    },
+    {
+      title: "Mastering Geographic Atrophy",
+      icon: Eye,
+      iconClassName: "text-amber-600",
+      link: "/sponsored-topics",
+    },
+    {
+      title: "Managing Type 2 Diabetes",
+      icon: Pill,
+      iconClassName: "text-sky-600",
+      link: "/sponsored-topics",
+    },
   ];
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [subscribeOpen, setSubscribeOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [suggestOpen, setSuggestOpen] = useState(false);
+  const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
+  const [recentSearches, setRecentSearches] = useState<SearchSuggestion[]>([]);
+  const [searchResults, setSearchResults] = useState<SearchSuggestion[]>([]);
   const [dropdownHiddenByFooter, setDropdownHiddenByFooter] = useState(false);
   const [suppressDropdown, setSuppressDropdown] = useState(false);
   const [hovered, setHovered] = useState<string | null>(null);
@@ -142,6 +225,8 @@ export function Header() {
   const location = useLocation();
   const headerRef = useRef<HTMLDivElement | null>(null);
   const closeTimer = useRef<number | null>(null);
+  const openTimer = useRef<number | null>(null);
+  const { email, setEmail, state: newsletterState, message, subscribe } = useNewsletter();
 
   const isSubPage = location.pathname !== "/";
 
@@ -152,14 +237,51 @@ export function Header() {
     }
   }, []);
 
-  const scheduleClose = useCallback((delay = 250) => {
-    clearCloseTimer();
-    closeTimer.current = window.setTimeout(() => {
-      setHovered(null);
-    }, delay) as unknown as number;
-  }, [clearCloseTimer]);
+  const clearOpenTimer = useCallback(() => {
+    if (openTimer.current) {
+      window.clearTimeout(openTimer.current);
+      openTimer.current = null;
+    }
+  }, []);
 
-  useEffect(() => () => clearCloseTimer(), [clearCloseTimer]);
+  const scheduleClose = useCallback(
+    (delay = 340) => {
+      clearOpenTimer();
+      clearCloseTimer();
+      closeTimer.current = window.setTimeout(() => {
+        setHovered(null);
+      }, delay) as unknown as number;
+    },
+    [clearCloseTimer, clearOpenTimer]
+  );
+
+  const scheduleOpen = useCallback(
+    (categoryId: string, delay = 140) => {
+      clearCloseTimer();
+      clearOpenTimer();
+      openTimer.current = window.setTimeout(() => {
+        setSuppressDropdown(false);
+        setHovered(categoryId);
+      }, delay) as unknown as number;
+    },
+    [clearCloseTimer, clearOpenTimer]
+  );
+
+  useEffect(
+    () => () => {
+      clearCloseTimer();
+      clearOpenTimer();
+    },
+    [clearCloseTimer, clearOpenTimer]
+  );
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setDebouncedQuery(query.trim());
+    }, 300);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [query]);
 
   useEffect(() => {
     if (!hovered) return;
@@ -186,20 +308,96 @@ export function Header() {
     };
   }, [hovered]);
 
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadSearchResults() {
+      if (debouncedQuery.trim().length < 2) {
+        setSearchResults([]);
+        return;
+      }
+
+      try {
+        const { posts } = await fetchPostsBySearch(debouncedQuery.trim(), 1, 6);
+
+        if (cancelled) return;
+
+        setSearchResults(
+          posts.map((post) => ({
+            id: post.id,
+            title: post.title.rendered.replace(/<[^>]*>/g, ""),
+            slug: post.slug,
+            category: "Blog post",
+          }))
+        );
+      } catch {
+        if (!cancelled) {
+          setSearchResults([]);
+        }
+      }
+    }
+
+    void loadSearchResults();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedQuery]);
+
+  const suggestions = useMemo(() => searchResults, [searchResults]);
+
+  function selectSuggestion(suggestion: SearchSuggestion | null, fallbackQuery?: string) {
+    const selectedPost =
+      suggestion ||
+      suggestions.find((post) => post.title.toLowerCase() === (fallbackQuery?.trim().toLowerCase() || query.trim().toLowerCase())) ||
+      suggestions[0] ||
+      null;
+
+    if (!selectedPost) return;
+
+    setQuery(selectedPost.title);
+    setSuggestOpen(false);
+    setActiveSuggestionIndex(-1);
+    setRecentSearches((prev) => [selectedPost, ...prev.filter((item) => item.slug !== selectedPost.slug)].slice(0, 6));
+
+    navigate(`/blog/${selectedPost.slug}`);
+  }
+
   const handleSearch = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter" && query.trim()) {
+    const visibleSuggestions: SearchSuggestion[] =
+      !debouncedQuery && recentSearches.length > 0 ? recentSearches : suggestions;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!suggestOpen) setSuggestOpen(true);
+      setActiveSuggestionIndex((prev) =>
+        visibleSuggestions.length ? (prev + 1 + visibleSuggestions.length) % visibleSuggestions.length : -1
+      );
+      return;
+    }
+
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!suggestOpen) setSuggestOpen(true);
+      setActiveSuggestionIndex((prev) =>
+        visibleSuggestions.length ? (prev - 1 + visibleSuggestions.length) % visibleSuggestions.length : -1
+      );
+      return;
+    }
+
+    if (e.key === "Escape") {
       setSuggestOpen(false);
-      navigate(`/search?q=${encodeURIComponent(query)}`);
+      setActiveSuggestionIndex(-1);
+      return;
+    }
+
+    if (e.key === "Enter" && query.trim()) {
+      e.preventDefault();
+      const fallbackSuggestion =
+        activeSuggestionIndex >= 0 ? visibleSuggestions[activeSuggestionIndex] : visibleSuggestions[0] || null;
+      selectSuggestion(fallbackSuggestion, query);
     }
   };
-
-  const suggestions = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (q.length < 2) return [];
-    return searchContent(q)
-      .slice(0, 10)
-      .map((item) => ({ title: item.title, href: item.url, type: item.type, category: item.category }));
-  }, [query]);
 
   useEffect(() => {
     const footer = document.querySelector("footer");
@@ -224,10 +422,26 @@ export function Header() {
       setSuppressDropdown(false);
       setSuggestOpen(false);
       setMobileMenuOpen(false);
+      setActiveSuggestionIndex(-1);
+      clearOpenTimer();
+      clearCloseTimer();
     }, 0);
 
     return () => window.clearTimeout(timeoutId);
-  }, [location.pathname]);
+  }, [clearCloseTimer, clearOpenTimer, location.pathname]);
+
+  useEffect(() => {
+    if (!subscribeOpen) return;
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSubscribeOpen(false);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [subscribeOpen]);
 
   return (
     <>
@@ -235,20 +449,30 @@ export function Header() {
         <div className="site-container">
           <div className="flex min-h-[56px] items-center gap-6 py-2">
             <div className="flex items-center gap-6 text-sm text-gray-600">
-              <Link to="/about" className="hover:text-gray-900">About</Link>
-              <Link to="/contact" className="hover:text-gray-900">Contact</Link>
-              <Link to="/newsletter" className="hover:text-gray-900">Newsletter</Link>
+              <Link to="/about" className="hover:text-gray-900">
+                About
+              </Link>
+              <Link to="/contact" className="hover:text-gray-900">
+                Contact
+              </Link>
+              <Link to="/newsletter" className="hover:text-gray-900">
+                Newsletter
+              </Link>
             </div>
 
             <div className="flex-1">
               <SearchBox
                 query={query}
                 setQuery={setQuery}
+                debouncedQuery={debouncedQuery}
                 suggestOpen={suggestOpen}
                 setSuggestOpen={setSuggestOpen}
                 suggestions={suggestions}
                 onKeyDown={handleSearch}
-                navigate={navigate}
+                activeIndex={activeSuggestionIndex}
+                setActiveIndex={setActiveSuggestionIndex}
+                onSelectSuggestion={selectSuggestion}
+                recentSearches={recentSearches}
               />
             </div>
 
@@ -257,7 +481,11 @@ export function Header() {
                 <User className="mr-2 h-4 w-4" />
                 Sign In
               </Button>
-              <Button size="sm" className="rounded-full bg-blue-600 px-5 hover:bg-blue-700 text-white">
+              <Button
+                size="sm"
+                className="rounded-full bg-blue-600 px-5 text-white hover:bg-blue-700"
+                onClick={() => setSubscribeOpen(true)}
+              >
                 Subscribe
               </Button>
             </div>
@@ -266,21 +494,28 @@ export function Header() {
       </div>
 
       <header ref={headerRef} className="sticky top-0 z-50 bg-black" style={{ overflow: "visible" }}>
-        <div className="relative mx-auto flex h-[60px] max-w-[1280px] items-center justify-between px-4 sm:h-[72px] sm:px-6" style={{ overflow: "visible" }}>
+        <div
+          className="relative mx-auto flex h-[60px] max-w-[1280px] items-center justify-between px-4 sm:h-[72px] sm:px-6"
+          style={{ overflow: "visible" }}
+        >
           <Link to="/" className="text-xl font-bold text-white sm:text-2xl">
             Doctar
           </Link>
 
-          <nav className="hidden lg:absolute lg:inset-x-0 lg:top-0 lg:flex lg:h-full lg:items-center lg:justify-center" style={{ overflow: "visible" }}>
-            <ul className="hidden lg:flex lg:h-full lg:items-center lg:gap-6 text-sm font-semibold text-white" style={{ overflow: "visible" }}>
+          <nav
+            className="hidden lg:absolute lg:inset-x-0 lg:top-0 lg:flex lg:h-full lg:items-center lg:justify-center"
+            style={{ overflow: "visible" }}
+          >
+            <ul
+              className="hidden text-sm font-semibold text-white lg:flex lg:h-full lg:items-center lg:gap-6"
+              style={{ overflow: "visible" }}
+            >
               {categories.map((category) => (
                 <li
                   key={category.id}
                   className="flex h-full items-center"
                   onMouseEnter={() => {
-                    clearCloseTimer();
-                    setSuppressDropdown(false);
-                    setHovered(category.id);
+                    scheduleOpen(category.id);
                   }}
                   onMouseLeave={() => scheduleClose()}
                 >
@@ -292,14 +527,17 @@ export function Header() {
             </ul>
           </nav>
 
-          {hovered && (
+          {hovered &&
             (() => {
               const active = categories.find((category) => category.id === hovered);
               if (!active) return null;
 
               let columns: NavLinkItem[][] = [];
               if (active.id === "featured") {
-                const entries = Object.entries(featuredList).map(([slug, title]) => ({ title, href: `/featured/${slug}` }));
+                const entries = Object.entries(featuredList).map(([slug, title]) => ({
+                  title,
+                  href: `/featured/${slug}`,
+                }));
                 const colCount = 4;
                 const perCol = Math.max(1, Math.ceil(entries.length / colCount));
                 columns = Array.from({ length: colCount }, (_, i) => entries.slice(i * perCol, (i + 1) * perCol));
@@ -310,13 +548,17 @@ export function Header() {
                 columns = Array.from({ length: colCount }, (_, i) => allLinks.slice(i * perCol, (i + 1) * perCol));
               }
 
-              const gridColsClass = active.id === "featured" || active.id === "health-conditions" ? "grid-cols-4" : "grid-cols-3";
+              const gridColsClass =
+                active.id === "featured" || active.id === "health-conditions" ? "grid-cols-4" : "grid-cols-3";
               const isOpen = Boolean(hovered && !dropdownHiddenByFooter && !suppressDropdown);
 
               return (
                 <div className="hidden lg:block">
                   <NavDropdownPanel
-                    onMouseEnter={() => clearCloseTimer()}
+                    onMouseEnter={() => {
+                      clearOpenTimer();
+                      clearCloseTimer();
+                    }}
                     onMouseLeave={() => scheduleClose()}
                     topOverride={panelTop}
                     className={cn("transition-all duration-200", {
@@ -330,7 +572,8 @@ export function Header() {
                         columns.map((column, index) => (
                           <div key={index}>
                             <h5 className="mb-4 text-sm font-bold uppercase tracking-wide text-gray-900">
-                              {["Health News", "This Just In", "Top Reads", "Video Series"][index] || `Column ${index + 1}`}
+                              {["Health News", "This Just In", "Top Reads", "Video Series"][index] ||
+                                `Column ${index + 1}`}
                             </h5>
                             <div className="space-y-1">
                               {column?.map((link) => (
@@ -375,7 +618,9 @@ export function Header() {
                           ))}
                           {active.id === "health-conditions" && (
                             <div>
-                              <h5 className="mb-4 text-sm font-bold uppercase tracking-wide text-gray-900">Condition Spotlight</h5>
+                              <h5 className="mb-4 text-sm font-bold uppercase tracking-wide text-gray-900">
+                                Condition Spotlight
+                              </h5>
                               <div className="space-y-3">
                                 {spotlight.map((item) => (
                                   <Link
@@ -387,7 +632,9 @@ export function Header() {
                                     }}
                                     className="flex items-center gap-3 py-2 transition duration-150 ease-out hover:translate-x-1 hover:underline"
                                   >
-                                    <img src={item.icon} alt={item.title} className="h-12 w-12 rounded-full bg-white p-1 object-contain" />
+                                    <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white shadow-sm ring-1 ring-black/5">
+                                      <item.icon className={cn("h-6 w-6", item.iconClassName)} strokeWidth={2} />
+                                    </span>
                                     <span className="text-sm font-medium text-gray-900">{item.title}</span>
                                   </Link>
                                 ))}
@@ -400,8 +647,7 @@ export function Header() {
                   </NavDropdownPanel>
                 </div>
               );
-            })()
-          )}
+            })()}
 
           <div className="flex items-center gap-2 lg:hidden">
             <Button
@@ -423,11 +669,15 @@ export function Header() {
             <SearchBox
               query={query}
               setQuery={setQuery}
+              debouncedQuery={debouncedQuery}
               suggestOpen={suggestOpen}
               setSuggestOpen={setSuggestOpen}
               suggestions={suggestions}
               onKeyDown={handleSearch}
-              navigate={navigate}
+              activeIndex={activeSuggestionIndex}
+              setActiveIndex={setActiveSuggestionIndex}
+              onSelectSuggestion={selectSuggestion}
+              recentSearches={recentSearches}
               compact
             />
 
@@ -436,18 +686,17 @@ export function Header() {
                 <User className="mr-2 h-4 w-4" />
                 Sign In
               </Button>
-              <Button className="justify-center rounded-full bg-blue-600 hover:bg-blue-700">
+              <Button
+                className="justify-center rounded-full bg-blue-600 hover:bg-blue-700"
+                onClick={() => setSubscribeOpen(true)}
+              >
                 Subscribe
               </Button>
             </div>
 
             <nav className="mt-4 space-y-1">
               {categories.map((category) => (
-                <MobileNavCategory
-                  key={category.id}
-                  category={category}
-                  onNavigate={() => setMobileMenuOpen(false)}
-                />
+                <MobileNavCategory key={category.id} category={category} onNavigate={() => setMobileMenuOpen(false)} />
               ))}
             </nav>
           </div>
@@ -459,14 +708,106 @@ export function Header() {
           <div className="site-container">
             <nav className="overflow-x-auto py-3 text-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <div className="flex min-w-max items-center gap-2">
-                <Link to="/" className="text-blue-600 hover:text-blue-800">Home</Link>
+                <Link to="/" className="text-blue-600 hover:text-blue-800">
+                  Home
+                </Link>
                 <span className="text-gray-400">/</span>
-                <span className="capitalize text-gray-700">{location.pathname.split("/").filter(Boolean).join(" / ")}</span>
+                <span className="capitalize text-gray-700">
+                  {location.pathname.split("/").filter(Boolean).join(" / ")}
+                </span>
               </div>
             </nav>
           </div>
         </div>
       )}
+
+      {subscribeOpen ? (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
+          <button
+            type="button"
+            aria-label="Close subscribe popup"
+            className="absolute inset-0 bg-black/55"
+            onClick={() => setSubscribeOpen(false)}
+          />
+
+          <div className="relative z-[121] w-full max-w-[460px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.28)]">
+            <button
+              type="button"
+              aria-label="Close subscribe popup"
+              className="absolute right-4 top-4 rounded-full p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+              onClick={() => setSubscribeOpen(false)}
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            <div className="bg-[linear-gradient(135deg,#eff6ff_0%,#ffffff_100%)] px-6 pb-4 pt-6 sm:px-7">
+              <div className="space-y-2 text-left">
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-blue-600/10 text-blue-600">
+                  <Mail className="h-5 w-5" />
+                </div>
+                <h2
+                  className="text-2xl font-bold text-slate-900"
+                  style={{ fontFamily: "var(--font-family-serif)" }}
+                >
+                  Subscribe to Our Newsletter
+                </h2>
+                <p className="text-sm leading-6 text-slate-600">
+                  Enter your email to get health tips, new articles, and wellness updates delivered to your inbox.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={subscribe} className="space-y-4 px-6 pb-6 pt-2 sm:px-7">
+              <div className="space-y-2">
+                <label htmlFor="header-subscribe-email" className="text-sm font-medium text-slate-700">
+                  Email address
+                </label>
+                <Input
+                  id="header-subscribe-email"
+                  type="email"
+                  placeholder="Enter your email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="h-12 rounded-xl border-slate-200 bg-white text-slate-900 placeholder:text-slate-400"
+                />
+              </div>
+
+              {message ? (
+                <div
+                  className={cn(
+                    "rounded-xl px-4 py-3 text-sm",
+                    newsletterState === "success"
+                      ? "border border-emerald-100 bg-emerald-50 text-emerald-700"
+                      : newsletterState === "error"
+                        ? "border border-red-100 bg-red-50 text-red-600"
+                        : "border border-slate-200 bg-slate-50 text-slate-600"
+                  )}
+                >
+                  {message}
+                </div>
+              ) : null}
+
+              <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="rounded-full border-slate-200 text-slate-700"
+                  onClick={() => setSubscribeOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  className="rounded-full bg-blue-600 px-6 text-white hover:bg-blue-700"
+                  disabled={newsletterState === "loading"}
+                >
+                  {newsletterState === "loading" ? "Subscribing..." : "Subscribe"}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
     </>
   );
 }
