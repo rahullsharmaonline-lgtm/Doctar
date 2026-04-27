@@ -59,25 +59,12 @@ export type FetchPostsOptions = {
   signal?: AbortSignal;
 };
 
-function resolveApiBaseUrl() {
-  const configuredUrl = (
-    import.meta.env.VITE_API_URL ||
-    import.meta.env.VITE_WORDPRESS_API_BASE_URL ||
-    "/api/wp/wp-json/wp/v2"
-  ).replace(/\/+$/, "");
 
-  if (
-    typeof window !== "undefined" &&
-    window.location.protocol === "https:" &&
-    configuredUrl.startsWith("http://")
-  ) {
-    return "/api/wp/wp-json/wp/v2";
-  }
 
-  return configuredUrl;
-}
+// 🔥 FIXED LINE (ONLY CHANGE)
+const API_BASE_URL = "/api/wp/v2";
 
-const API_BASE_URL = resolveApiBaseUrl();
+
 
 async function getErrorMessage(response: Response) {
   try {
